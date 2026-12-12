@@ -55,6 +55,18 @@ internal static class ShioajiStreamLog
             new EventId(2007, "StreamConnectFailed"),
             "Shioaji 串流連線失敗 / stream connect failed。{Reason}");
 
+    private static readonly Action<ILogger, string, string, Exception?> FirstSampleCore =
+        LoggerMessage.Define<string, string>(
+            LogLevel.Information,
+            new EventId(2008, "StreamFirstSample"),
+            "行情事件第一筆原文 / first raw market event。事件 {EventName} / event;內容 {Text} / text。每種事件只記這一次 / logged once per event name。");
+
+    private static readonly Action<ILogger, string, string, Exception?> UnreadableSampleCore =
+        LoggerMessage.Define<string, string>(
+            LogLevel.Warning,
+            new EventId(2009, "StreamUnreadableSample"),
+            "行情事件讀不懂,原文如下 / an unreadable market event, raw text follows。種類 {Kind} / kind;內容 {Text} / text。每種只記這一次 / logged once per kind。");
+
     public static void Connected(ILogger logger, int attempt) => ConnectedCore(logger, attempt, null);
 
     public static void Disconnected(ILogger logger, int attempt, string reason) => DisconnectedCore(logger, attempt, reason, null);
@@ -65,6 +77,10 @@ internal static class ShioajiStreamLog
     public static void ReplayFailed(ILogger logger, string reason) => ReplayFailedCore(logger, reason, null);
 
     public static void UnknownFormat(ILogger logger, string kind, string text) => UnknownFormatCore(logger, kind, text, null);
+
+    public static void FirstSample(ILogger logger, string eventName, string text) => FirstSampleCore(logger, eventName, text, null);
+
+    public static void UnreadableSample(ILogger logger, string kind, string text) => UnreadableSampleCore(logger, kind, text, null);
 
     public static void Dropped(ILogger logger, long total) => DroppedCore(logger, total, null);
 

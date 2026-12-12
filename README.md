@@ -448,6 +448,10 @@ All three are refused before the request leaves and consume no budget.
 - **Unknown formats are logged once.** A comment line, an unrecognised field name and a line with no colon each get
   one log line the first time their kind appears, and so does the text of the first heartbeat, so the first run
   against a real server shows in the log what a heartbeat actually looks like.
+- **One raw sample per market event (since 0.3.3).** For each market event name (`tick_stk`, `bidask_stk`, `tick_fop`,
+  `bidask_fop`, `quote_idx` …) the first event that reads is logged once at Information (event id 2008), and the first
+  that does not at Warning (2009), with the masked raw `data` (at most 2,000 characters). Order reports carry an
+  account and their raw text is never logged.
 
 ### Event classification
 
@@ -455,7 +459,7 @@ All three are refused before the request leaves and consume no budget.
 | --- | --- |
 | `tick_stk` / `bidask_stk` / `quote_stk` | `ShioajiTickStk` / `ShioajiBidAskStk` / `ShioajiQuoteStk` |
 | `tick_fop` / `bidask_fop` / `quote_fop` | `ShioajiTickFop` / `ShioajiBidAskFop` / `ShioajiQuoteFop` |
-| `quote_idx` | `ShioajiQuoteIdx` |
+| `quote_idx` | `ShioajiQuoteIdx` (an unreadable time becomes the arrival time, with `TimeIsReceivedAt` set; since 0.3.3) |
 | `order_event` | `ShioajiOrderEvent` (with `EventId` for de-duplication, and `RawJson`) |
 | `heartbeat` / `ping` / a blank event name / an unrecognised name whose `data` is not a JSON object | `ShioajiHeartbeat` (original text kept) |
 | An unrecognised name whose `data` is a JSON object (such as `kbar`) | `ShioajiUnknownEvent` (passed through, not dropped) |
@@ -581,6 +585,11 @@ item against the log:
   fields of the `*_fop` events and the fields of `quote_idx` are written in the documentation as wildcards or not at
   all; the names come from the Python SDK and are **unverified over HTTP**. A mismatch leaves that field `null` and
   does not fail the event (only code, time, price and the books are required).
+- **The raw `quote_idx` event (0.3.3).** A real server's index quote (1.7.10, simulation, 2026-11-12) carries time
+  fields that cannot be read the way the stock and futures events are, and its raw text has **not been recorded yet**.
+  Until it is, an unreadable time makes `Time` the arrival time (`TimeIsReceivedAt == true`), the fields follow the
+  Python SDK's `QuoteIdxV1` (`reference`, `amount_sum`, `vol_sum`), and `PriceChg` / `PctChg` stay `null` unless the
+  server sends them. The log lines 2008 / 2009 carry the raw text to settle this.
 - **The all-market daily OHLCV: its path and its response shape (0.2.0).** The documentation mentions only the command
   line's `shioaji data daily-quotes --date YYYY-MM-DD --exclude-warrant` and no HTTP path. `GetDailyQuotesAsync` sends
   `POST` `ShioajiOptions.DailyQuotesPath` (default **`/api/v1/data/daily_quotes`, unverified, not yet checked against a

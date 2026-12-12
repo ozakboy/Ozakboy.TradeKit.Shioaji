@@ -8,6 +8,54 @@ All notable changes to this package are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the versioning follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.3] - 2026-11-12
+
+**指數報價(`quote_idx`)不再整則被丟掉,並把行情事件的原文留一份在日誌。**
+**Index quotes (`quote_idx`) are no longer dropped whole, and one raw sample of each market event is kept in the log.**
+
+### 問題修正 / Fixed
+
+- **`quote_idx` 的時間讀不懂時不再丟事件。**2026-11-12 盤中對真 `shioaji server`(1.7.10,模擬環境)觀察到:指數訂閱成功、事件也有送來,
+  但時間欄位用股票與期貨那一套(`date` + `time`,或 `datetime`)讀不懂,每一則都以 `shioaji.response.missing_field`(`datetime`)失敗,
+  呼叫端因此完全收不到指數報價。指數約每 5 秒一筆、不能下單,所以改成:時間讀不懂時 `Time` 用接收時刻(`ReceivedAt`),
+  新屬性 `ShioajiQuoteIdx.TimeIsReceivedAt` 為 `true`。**股票與期貨事件不變**,時間讀不懂仍然是失敗(K 線與外內盤要對到撮合時刻)。
+  **An unreadable `quote_idx` time no longer drops the event.** Watching a real `shioaji server` (1.7.10, simulation) during the session
+  on 2026-11-12: the index subscription succeeds and events do arrive, but their time fields cannot be read the way the stock and
+  futures events are (`date` + `time`, or `datetime`), so every one failed with `shioaji.response.missing_field` (`datetime`) and callers
+  received no index quote at all. An index updates about every 5 seconds and cannot be traded, so an unreadable time now makes `Time`
+  the arrival time (`ReceivedAt`) and sets the new `ShioajiQuoteIdx.TimeIsReceivedAt` to `true`. **Stock and futures events are
+  unchanged**: an unreadable time there is still a failure, because bars and the inside/outside split need the match time.
+- **`quote_idx` 的欄位名改依 Python SDK 的 `QuoteIdxV1`。**0.1.0 的欄位是依常識推測的。新增 `ShioajiQuoteIdx.Reference`(`reference`,參考價);
+  `TotalAmount` 讀 `total_amount`、沒有時讀 `amount_sum`;`TotalVolume` 讀 `total_volume`、沒有時讀 `vol_sum`。SDK 的模型沒有漲跌與漲跌幅,
+  所以 `PriceChg` / `PctChg` 只有 server 真的送了才有值,套件不代算(請用 `Close` 與 `Reference`)。
+  **`quote_idx` field names now follow the Python SDK's `QuoteIdxV1`.** The 0.1.0 fields were a guess. `ShioajiQuoteIdx.Reference`
+  (`reference`) is new; `TotalAmount` reads `total_amount`, then `amount_sum`; `TotalVolume` reads `total_volume`, then `vol_sum`. The
+  SDK's model has no change fields, so `PriceChg` and `PctChg` have a value only when the server really sends them and the package
+  derives nothing (use `Close` and `Reference`).
+
+### 新增功能 / Added
+
+- **行情事件留一份原文在日誌。**`ShioajiStreamReader` 對每種行情事件(`tick_stk`、`bidask_stk`、`quote_stk`、`tick_fop`、`bidask_fop`、
+  `quote_fop`、`quote_idx`)讀懂的第一筆記一行 Information(事件編號 2008 `StreamFirstSample`),讀不懂的第一筆、以及時間用了接收時刻的
+  第一筆 `quote_idx` 記一行 Warning(2009 `StreamUnreadableSample`),內容是經遮罩的 `data` 原文(最多 2,000 字)。
+  **委託回報(`order_event`)帶帳號,不記原文。**這些格式多半沒有官方的逐字範例,這一行就是對照真 server 的依據。
+  **One raw sample of each market event in the log.** For each market event name `ShioajiStreamReader` logs the first event that reads
+  at Information (event id 2008 `StreamFirstSample`), and the first that does not, as well as the first `quote_idx` whose time fell
+  back to the arrival time, at Warning (2009 `StreamUnreadableSample`), with the masked raw `data` (at most 2,000 characters). **Order
+  reports (`order_event`) carry an account and their raw text is never logged.** Most of these formats have no verbatim official
+  sample, and this line is what a real server is compared against.
+
+### 已知事項 / Notes
+
+- **`quote_idx` 的事件原文還沒錄到。**本機 server 的串流需要認證,這一版發行時拿不到原文;時間欄位的實際格式、以及 `close` 等欄位名
+  是否與 SDK 模型一致都**未驗證**。裝上這一版後,日誌的 2008 / 2009 會有原文,下一版依它把時間讀準、把測試樣本換成實測。
+  **The raw `quote_idx` event has not been recorded yet.** The local server's stream needs authentication and the raw text could not be
+  obtained for this release; the real format of the time fields, and whether names such as `close` match the SDK model, are
+  **unverified**. With this version installed the 2008 / 2009 log lines carry the raw text, and the next release will use it to read
+  the time exactly and replace the test sample with a measured one.
+- 新屬性 `TimeIsReceivedAt`、`Reference` 不是 `required`,既有建構 `ShioajiQuoteIdx` 的程式碼照常編譯。
+  The new `TimeIsReceivedAt` and `Reference` properties are not `required`, so code that constructs a `ShioajiQuoteIdx` still compiles.
+
 ## [0.3.2] - 2026-11-02
 
 **真正修好模擬環境的委託回報:拆開真 server 的回報包裝。**

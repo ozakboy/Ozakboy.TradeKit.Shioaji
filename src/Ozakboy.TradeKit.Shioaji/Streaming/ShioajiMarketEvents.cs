@@ -838,14 +838,44 @@ public sealed record ShioajiQuoteFop : ShioajiMarketEvent
 /// An index quote (<c>quote_idx</c>). It is the only subscription an index supports.
 /// </summary>
 /// <remarks>
-/// 欄位名取自 Shioaji 的指數報價模型,尚未在 HTTP 上實測;只有 <see cref="ShioajiMarketEvent.Code"/>、時間與
-/// <see cref="Close"/> 是必要的,其餘對不上時為 <see langword="null"/>。
-/// The field names come from Shioaji's index quote model and have not been measured over HTTP; only
-/// <see cref="ShioajiMarketEvent.Code"/>, the time and <see cref="Close"/> are required, and any other field that
-/// does not match reads as <see langword="null"/>.
+/// <para>
+/// 欄位名取自 Python SDK 的 <c>QuoteIdxV1</c>(<c>reference</c>、<c>amount_sum</c>、<c>vol_sum</c> …),
+/// <b>事件原文尚未在 HTTP 上錄到</b>;只有 <see cref="ShioajiMarketEvent.Code"/> 與 <see cref="Close"/> 是必要的,
+/// 其餘對不上時為 <see langword="null"/>。SDK 的模型沒有漲跌與漲跌幅,<see cref="PriceChg"/>、<see cref="PctChg"/>
+/// 只有 server 真的送了才有值;要算漲跌請用 <see cref="Reference"/>。
+/// The field names come from the Python SDK's <c>QuoteIdxV1</c> (<c>reference</c>, <c>amount_sum</c>,
+/// <c>vol_sum</c> …) and <b>the raw event has not been recorded over HTTP yet</b>; only
+/// <see cref="ShioajiMarketEvent.Code"/> and <see cref="Close"/> are required, and any other field that does not
+/// match reads as <see langword="null"/>. The SDK's model carries no change fields, so <see cref="PriceChg"/> and
+/// <see cref="PctChg"/> have a value only when the server really sends them; use <see cref="Reference"/> to work
+/// out the change.
+/// </para>
+/// <para>
+/// <b>時間讀不懂時不丟事件。</b>真 server(1.7.10,2026-11-12 盤中)送來的時間欄位用股票與期貨那一套讀不懂,
+/// 0.3.2 以前整則事件因此被丟掉。指數約每 5 秒一筆、不能下單,所以這裡改成:時間讀不懂時
+/// <see cref="ShioajiMarketEvent.Time"/> 用接收時刻、<see cref="TimeIsReceivedAt"/> 為 <see langword="true"/>。
+/// <b>An unreadable time no longer drops the event.</b> The time fields a real server (1.7.10, during the session on
+/// 2026-11-12) sends cannot be read the way the stock and futures events are, and up to 0.3.2 the whole event was
+/// dropped for it. An index updates about every 5 seconds and cannot be traded, so when the time is unreadable
+/// <see cref="ShioajiMarketEvent.Time"/> is the arrival time and <see cref="TimeIsReceivedAt"/> is
+/// <see langword="true"/>.
+/// </para>
 /// </remarks>
 public sealed record ShioajiQuoteIdx : ShioajiMarketEvent
 {
+    /// <summary>
+    /// <see cref="ShioajiMarketEvent.Time"/> 是否是接收時刻(事件的時間欄位缺漏或讀不懂)。
+    /// Whether <see cref="ShioajiMarketEvent.Time"/> is the arrival time, because the event's own time fields were
+    /// absent or unreadable.
+    /// </summary>
+    public bool TimeIsReceivedAt { get; init; }
+
+    /// <summary>
+    /// 參考價(昨收指數,<c>reference</c>);server 沒給時為 <see langword="null"/>。
+    /// The reference level (the previous close, <c>reference</c>); <see langword="null"/> when the server gave none.
+    /// </summary>
+    public decimal? Reference { get; init; }
+
     /// <summary>
     /// 開盤指數。
     /// The opening index level.
@@ -877,8 +907,8 @@ public sealed record ShioajiQuoteIdx : ShioajiMarketEvent
     public required decimal? Amount { get; init; }
 
     /// <summary>
-    /// 累計成交金額。
-    /// The cumulative turnover.
+    /// 累計成交金額(<c>total_amount</c>,沒有時讀 <c>amount_sum</c>)。
+    /// The cumulative turnover (<c>total_amount</c>, or <c>amount_sum</c> when that is absent).
     /// </summary>
     public required decimal? TotalAmount { get; init; }
 
@@ -889,20 +919,20 @@ public sealed record ShioajiQuoteIdx : ShioajiMarketEvent
     public required decimal? Volume { get; init; }
 
     /// <summary>
-    /// 累計成交量。
-    /// The cumulative volume.
+    /// 累計成交量(<c>total_volume</c>,沒有時讀 <c>vol_sum</c>)。
+    /// The cumulative volume (<c>total_volume</c>, or <c>vol_sum</c> when that is absent).
     /// </summary>
     public required decimal? TotalVolume { get; init; }
 
     /// <summary>
-    /// 漲跌點數。
-    /// The change in points.
+    /// 漲跌點數;server 沒給時為 <see langword="null"/>(不由本套件代算)。
+    /// The change in points; <see langword="null"/> when the server gave none (this package does not derive it).
     /// </summary>
     public required decimal? PriceChg { get; init; }
 
     /// <summary>
-    /// 漲跌幅(百分比)。
-    /// The percentage change.
+    /// 漲跌幅(百分比);server 沒給時為 <see langword="null"/>(不由本套件代算)。
+    /// The percentage change; <see langword="null"/> when the server gave none (this package does not derive it).
     /// </summary>
     public required decimal? PctChg { get; init; }
 }

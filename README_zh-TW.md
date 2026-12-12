@@ -403,6 +403,9 @@ Console.WriteLine($"available {limits.GetValueOrThrow().TradingAvailable}");
   所以判斷缺口請同時看 `DroppedEvents`。
 - **未知格式只記一次。**註解行、不認得的欄位名、沒有冒號的行,每個種類第一次出現時寫一行日誌,第一個心跳的原文也是 ——
   這是為了讓第一次連真 server 時能直接從日誌看出心跳到底長什麼樣。
+- **行情事件留一份原文(0.3.3 起)。**每種行情事件(`tick_stk`、`bidask_stk`、`tick_fop`、`bidask_fop`、`quote_idx` …)讀懂的第一筆
+  記一行 Information(事件編號 2008),讀不懂的第一筆記一行 Warning(2009),內容是經遮罩的 `data` 原文(最多 2,000 字)。
+  委託回報帶帳號,不記原文。
 
 ### 事件分類
 
@@ -410,7 +413,7 @@ Console.WriteLine($"available {limits.GetValueOrThrow().TradingAvailable}");
 | --- | --- |
 | `tick_stk` / `bidask_stk` / `quote_stk` | `ShioajiTickStk` / `ShioajiBidAskStk` / `ShioajiQuoteStk` |
 | `tick_fop` / `bidask_fop` / `quote_fop` | `ShioajiTickFop` / `ShioajiBidAskFop` / `ShioajiQuoteFop` |
-| `quote_idx` | `ShioajiQuoteIdx` |
+| `quote_idx` | `ShioajiQuoteIdx`(時間讀不懂時用接收時刻並標 `TimeIsReceivedAt`;0.3.3 起) |
 | `order_event` | `ShioajiOrderEvent`(帶 `EventId` 供去重、`RawJson`) |
 | `heartbeat` / `ping` / 事件名空白 / 事件名不認得且 `data` 不是 JSON 物件 | `ShioajiHeartbeat`(保留原文) |
 | 事件名不認得但 `data` 是 JSON 物件(例如 `kbar`) | `ShioajiUnknownEvent`(原樣送出,不丟棄) |
@@ -508,6 +511,10 @@ Console.WriteLine($"available {limits.GetValueOrThrow().TradingAvailable}");
 - **欄位名。**`tick_stk` 的 `closing_oddlot_*` / `fixed_trade_*`、`quote_stk` 的 `avail_borrowing`、各種 `*_fop` 的細節欄位、
   `quote_idx` 的欄位,文件只寫了萬用字元或根本沒寫;名稱取自 Python SDK,**未在 HTTP 上驗證**。對不上時那個欄位是 `null`,
   不會讓事件失敗(只有代碼、時間、價格與五檔是必要的)。
+- **`quote_idx` 的事件原文(0.3.3)。**真 server 的指數報價(1.7.10,模擬環境,2026-11-12)帶的時間欄位,無法用股票與期貨事件那一套讀,
+  而它的原文**還沒錄到**。在錄到之前,時間讀不懂時 `Time` 用接收時刻(`TimeIsReceivedAt == true`),欄位名依 Python SDK 的
+  `QuoteIdxV1`(`reference`、`amount_sum`、`vol_sum`),`PriceChg` / `PctChg` 除非 server 真的送了,否則維持 `null`。
+  日誌的 2008 / 2009 兩行帶有原文,用來確認。
 - **全市場日 OHLCV 的路徑與回應形狀(0.2.0)。**文件只提到命令列的 `shioaji data daily-quotes --date YYYY-MM-DD --exclude-warrant`,
   沒有寫 HTTP 路徑。`GetDailyQuotesAsync` 對 `ShioajiOptions.DailyQuotesPath`(預設 **`/api/v1/data/daily_quotes`,未驗證,尚未對真 server 的 OpenAPI 確認**)
   送 `POST`,body 是 `{date, exclude_warrant}`,並假設回應是物件陣列、每筆至少有 `code`、`open`、`high`、`low`、`close`、`volume`;

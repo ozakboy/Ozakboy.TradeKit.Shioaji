@@ -375,7 +375,11 @@ internal static class ShioajiStreamEventParser
     {
         var f = new ShioajiFieldReader(root, QuoteIdx);
         var code = f.RequiredString("code");
-        var time = RequiredTime(f);
+
+        // 指數約每 5 秒一筆、不能下單:時間讀不懂時用接收時刻並標記,不把整則事件丟掉。股票與期貨事件不變。
+        // An index updates about every 5 seconds and cannot be traded, so an unreadable time becomes the arrival
+        // time, flagged, instead of dropping the whole event. Stock and futures events are unchanged.
+        var timeRead = TryReadTime(f, out var time);
         var close = f.RequiredDecimal("close");
 
         var quote = new ShioajiQuoteIdx
@@ -383,15 +387,17 @@ internal static class ShioajiStreamEventParser
             ReceivedAt = receivedAt,
             Code = code,
             Exchange = f.OptionalString("exchange"),
-            Time = time,
+            Time = timeRead ? time : receivedAt,
+            TimeIsReceivedAt = !timeRead,
+            Reference = f.OptionalDecimal("reference"),
             Open = f.OptionalDecimal("open"),
             High = f.OptionalDecimal("high"),
             Low = f.OptionalDecimal("low"),
             Close = close,
             Amount = f.OptionalDecimal("amount"),
-            TotalAmount = f.OptionalDecimal("total_amount"),
+            TotalAmount = f.OptionalDecimal("total_amount") ?? f.OptionalDecimal("amount_sum"),
             Volume = f.OptionalDecimal("volume"),
-            TotalVolume = f.OptionalDecimal("total_volume"),
+            TotalVolume = f.OptionalDecimal("total_volume") ?? f.OptionalDecimal("vol_sum"),
             PriceChg = f.OptionalDecimal("price_chg"),
             PctChg = f.OptionalDecimal("pct_chg"),
         };
@@ -614,18 +620,28 @@ internal static class ShioajiStreamEventParser
 
     private static DateTimeOffset RequiredTime(ShioajiFieldReader f)
     {
-        if (ShioajiTimestamps.TryFromDateAndTime(f.OptionalString("date"), f.OptionalString("time"), out var utc))
-        {
-            return utc;
-        }
-
-        if (f.TryGet("datetime", out var element) && ShioajiTimestamps.TryRead(element, out utc))
+        if (TryReadTime(f, out var utc))
         {
             return utc;
         }
 
         f.Fail("datetime");
         return default;
+    }
+
+    /// <summary>
+    /// 讀事件時間:先 <c>date</c> + <c>time</c>,再 <c>datetime</c>;都讀不懂時回 <see langword="false"/>,不記失敗。
+    /// Reads the event time: <c>date</c> + <c>time</c> first, then <c>datetime</c>; <see langword="false"/> when
+    /// neither can be read, without recording a failure.
+    /// </summary>
+    private static bool TryReadTime(ShioajiFieldReader f, out DateTimeOffset utc)
+    {
+        if (ShioajiTimestamps.TryFromDateAndTime(f.OptionalString("date"), f.OptionalString("time"), out utc))
+        {
+            return true;
+        }
+
+        return f.TryGet("datetime", out var element) && ShioajiTimestamps.TryRead(element, out utc);
     }
 
     private static ShioajiTickType TickType(ShioajiFieldReader f) =>

@@ -414,6 +414,43 @@ public sealed class ShioajiStreamReaderTests
     }
 
     [TestMethod]
+    public async Task TheFirstRawMarketEventOfEachKind_IsLoggedOnce_AndOrderReportsNever()
+    {
+        using var server = new FakeShioajiHttpServer();
+        var logger = new CapturingLogger<ShioajiStreamReader>();
+        using var host = ShioajiTestHost.Create(server, services: services => services.AddSingleton<ILogger<ShioajiStreamReader>>(logger));
+
+        const string unreadableIndex = """{"code":"IX0001","marker":"idx-raw","datetime":1794445205000000000,"close":"44041.66"}""";
+        const string malformedTick = """{"code":"2330","marker":"tick-raw","close":"x"}""";
+        const string malformedOrder = "not json, account 9A95-1234567";
+
+        var items = await CollectAsync(
+            host.Stream,
+            list => list.Count(i => i.IsSuccess && i.GetValueOrThrow() is ShioajiQuoteIdx) >= 2,
+            async () =>
+            {
+                await server.PublishAsync("tick_stk", Fixture.Read("tick_stk.json"));
+                await server.PublishAsync("tick_stk", Fixture.Read("tick_stk.json"));
+                await server.PublishAsync("tick_stk", malformedTick);
+                await server.PublishAsync("tick_stk", malformedTick);
+                await server.PublishAsync("order_event", malformedOrder);
+                await host.Auth.SubscribeTradeAsync(StockAccount);
+                await server.PublishAsync("order_event", malformedOrder);
+                await server.PublishAsync("quote_idx", unreadableIndex);
+                await server.PublishAsync("quote_idx", unreadableIndex);
+            });
+
+        Assert.IsTrue(items.Any(i => i.IsFailure), "the malformed events are still delivered as failures");
+
+        var entries = logger.Entries.ToList();
+
+        Assert.AreEqual(1, entries.Count(e => e.Level == LogLevel.Information && e.Message.Contains("\"code\":\"2330\"", StringComparison.Ordinal) && e.Message.Contains("tick_stk", StringComparison.Ordinal)), logger.AllText);
+        Assert.AreEqual(1, entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("tick-raw", StringComparison.Ordinal) && e.Message.Contains("malformed:tick_stk", StringComparison.Ordinal)), logger.AllText);
+        Assert.AreEqual(1, entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("idx-raw", StringComparison.Ordinal) && e.Message.Contains("time-unreadable:quote_idx", StringComparison.Ordinal)), logger.AllText);
+        Assert.IsFalse(logger.AllText.Contains("1234567", StringComparison.Ordinal), "an order report carries an account and its raw text is never logged");
+    }
+
+    [TestMethod]
     public async Task ASlowConsumer_LosesTheOldestEvents_AndTheDropsAreCounted()
     {
         using var server = new FakeShioajiHttpServer();

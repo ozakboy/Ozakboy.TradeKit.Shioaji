@@ -57,12 +57,25 @@ namespace Ozakboy.TradeKit.Shioaji.Streaming;
 /// get one log line the first time their kind appears, and so does the text of the first heartbeat, to help measure
 /// the heartbeat format.
 /// </para>
+/// <para>
+/// <b>行情事件留一份原文。</b>每種行情事件(<c>tick_stk</c>、<c>bidask_stk</c>、<c>tick_fop</c>、<c>bidask_fop</c>、
+/// <c>quote_idx</c> …)讀懂的第一筆,以及讀不懂的第一筆,各把 <c>data</c> 原文寫一行日誌(經遮罩,最多 2,000 字)。
+/// 行情事件不含帳號;<b>委託回報(<c>order_event</c>)帶帳號,不記原文</b>。這些格式大多沒有官方的逐字範例,
+/// 日誌裡這一行就是對照真 server 的依據。
+/// <b>One raw sample per market event.</b> For each market event name (<c>tick_stk</c>, <c>bidask_stk</c>,
+/// <c>tick_fop</c>, <c>bidask_fop</c>, <c>quote_idx</c> …) the first event that reads and the first that does not
+/// each get one log line with the raw <c>data</c> (masked, at most 2,000 characters). Market events carry no
+/// account; <b>order reports (<c>order_event</c>) do, and their raw text is not logged</b>. Most of these formats
+/// have no verbatim official sample, and this line is what a real server is compared against.
+/// </para>
 /// </remarks>
 public sealed class ShioajiStreamReader
 {
     private const string StreamPath = "api/v1/stream/data";
 
     private const int MaxLoggedTextLength = 200;
+
+    private const int MaxLoggedSampleLength = 2000;
 
     private readonly HttpClient _http;
     private readonly ShioajiOptions _options;
@@ -488,9 +501,27 @@ public sealed class ShioajiStreamReader
 
             var parsed = ShioajiStreamEventParser.Parse(complete.EventName, complete.Data, receivedAt);
 
-            if (parsed.TryGetValue(out var evt) && evt is ShioajiHeartbeat heartbeat)
+            if (parsed.TryGetValue(out var evt))
             {
-                LogFirst("heartbeat", $"event={heartbeat.EventName}; data={heartbeat.RawData}");
+                switch (evt)
+                {
+                    case ShioajiHeartbeat heartbeat:
+                        LogFirst("heartbeat", $"event={heartbeat.EventName}; data={heartbeat.RawData}");
+                        break;
+                    case ShioajiQuoteIdx { TimeIsReceivedAt: true }:
+                        // 讀得出來但時間用了接收時刻:原文另記一行警告,格式才收斂得了。
+                        // Readable, but with the arrival time standing in: the raw text gets its own warning line so
+                        // that the format can be pinned down.
+                        LogSample("time-unreadable:" + ShioajiStreamEventParser.QuoteIdx, complete.Data, unreadable: true);
+                        break;
+                    case ShioajiMarketEvent:
+                        LogSample(complete.EventName.Trim(), complete.Data, unreadable: false);
+                        break;
+                }
+            }
+            else if (IsMarketEventName(complete.EventName))
+            {
+                LogSample("malformed:" + complete.EventName.Trim(), complete.Data, unreadable: true);
             }
 
             writer.TryWrite(parsed);
@@ -570,6 +601,39 @@ public sealed class ShioajiStreamReader
             kind,
             masked.Length > MaxLoggedTextLength ? masked[..MaxLoggedTextLength] : masked);
     }
+
+    /// <summary>
+    /// 行情事件的原文每個種類記一次。委託回報帶帳號,不走這裡。
+    /// Logs the raw text of a market event once per kind. Order reports carry an account and never come here.
+    /// </summary>
+    private void LogSample(string kind, string data, bool unreadable)
+    {
+        if (!_loggedKinds.Add("sample:" + kind))
+        {
+            return;
+        }
+
+        var masked = Mask(data);
+        var text = masked.Length > MaxLoggedSampleLength ? masked[..MaxLoggedSampleLength] : masked;
+
+        if (unreadable)
+        {
+            ShioajiStreamLog.UnreadableSample(_logger, kind, text);
+        }
+        else
+        {
+            ShioajiStreamLog.FirstSample(_logger, kind, text);
+        }
+    }
+
+    private static bool IsMarketEventName(string eventName) =>
+        eventName.Trim() is ShioajiStreamEventParser.TickStk
+            or ShioajiStreamEventParser.BidAskStk
+            or ShioajiStreamEventParser.QuoteStk
+            or ShioajiStreamEventParser.TickFop
+            or ShioajiStreamEventParser.BidAskFop
+            or ShioajiStreamEventParser.QuoteFop
+            or ShioajiStreamEventParser.QuoteIdx;
 
     private string Mask(string text) => _masker.MaskText(text) ?? string.Empty;
 

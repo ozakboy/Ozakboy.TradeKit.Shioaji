@@ -319,6 +319,76 @@ public sealed class ShioajiStreamEventParserTests
     }
 
     [TestMethod]
+    public void QuoteIdx_WithAnUnreadableTime_IsStillDelivered_UsingTheArrivalTime()
+    {
+        // 真 server(1.7.10,2026-11-12 盤中)的 quote_idx 時間讀不懂;這裡用三種「讀不懂」代表。
+        // 欄位名依 Python SDK 的 QuoteIdxV1(reference / amount_sum / vol_sum)。
+        // The time of a real server's quote_idx (1.7.10, during the session on 2026-11-12) cannot be read; three kinds
+        // of "unreadable" stand in for that here. Field names follow the Python SDK's QuoteIdxV1.
+        string[] times =
+        [
+            "",
+            "\"datetime\":1794445205000000000,",
+            "\"date\":\"12/11/2026\",\"time\":\"9h00\",\"datetime\":\"not a time\",",
+        ];
+
+        foreach (var time in times)
+        {
+            var data = "{\"exchange\":\"TSE\",\"code\":\"IX0001\"," + time
+                + "\"reference\":\"42589.38\",\"open\":\"42700.1\",\"high\":\"44046.77\",\"low\":\"42700.05\",\"close\":\"44041.66\","
+                + "\"amount_sum\":\"604450000000\",\"amount\":\"1200000000\",\"volume\":3100,\"vol_sum\":9870000}";
+
+            var quote = (ShioajiQuoteIdx)Parse("quote_idx", data).GetValueOrThrow();
+
+            Assert.IsTrue(quote.TimeIsReceivedAt, data);
+            Assert.AreEqual(Received, quote.Time, "an unreadable time falls back to the arrival time");
+            Assert.AreEqual("IX0001", quote.Code);
+            Assert.AreEqual(44041.66m, quote.Close);
+            Assert.AreEqual(42589.38m, quote.Reference);
+            Assert.AreEqual(44046.77m, quote.High);
+            Assert.AreEqual(604_450_000_000m, quote.TotalAmount, "amount_sum is the cumulative turnover");
+            Assert.AreEqual(9_870_000m, quote.TotalVolume, "vol_sum is the cumulative volume");
+            Assert.AreEqual(1_200_000_000m, quote.Amount);
+            Assert.IsNull(quote.PriceChg, "a change the server did not send is never derived here");
+            Assert.IsNull(quote.PctChg);
+        }
+    }
+
+    [TestMethod]
+    public void QuoteIdx_FollowsTheSdkFieldNames_AndReadsATimeWhenThereIsOne()
+    {
+        var lower = (ShioajiQuoteIdx)Parse(
+            "quote_idx",
+            """{"code":"IX0001","date":"2026-10-30","time":"09:00:05","reference":2,"close":1,"total_amount":7,"amount_sum":9,"total_volume":3,"vol_sum":4,"price_chg":-1,"pct_chg":-50}""").GetValueOrThrow();
+
+        Assert.IsFalse(lower.TimeIsReceivedAt);
+        Assert.AreEqual(new DateTimeOffset(2026, 10, 30, 1, 0, 5, TimeSpan.Zero), lower.Time);
+        Assert.AreEqual(1m, lower.Close);
+        Assert.AreEqual(2m, lower.Reference);
+        Assert.AreEqual(7m, lower.TotalAmount);
+        Assert.AreEqual(3m, lower.TotalVolume);
+        Assert.AreEqual(-1m, lower.PriceChg);
+        Assert.AreEqual(-50m, lower.PctChg);
+    }
+
+    [TestMethod]
+    public void OnlyQuoteIdx_ToleratesAnUnreadableTime()
+    {
+        // 股票與期貨的時間要對到撮合時刻(K 線、外內盤都靠它),讀不懂仍然是失敗。
+        // Stock and futures times must be the match time (bars and the inside/outside split depend on it), so an
+        // unreadable one is still a failure.
+        foreach (var name in new[] { "tick_stk", "tick_fop" })
+        {
+            var result = Parse(name, """{"code":"2330","datetime":1794445205000000000,"close":1}""");
+
+            Assert.IsTrue(result.IsFailure, name);
+            Assert.AreEqual(ShioajiErrorCodes.MissingField, result.Error.Code, name);
+        }
+
+        Assert.IsTrue(Parse("quote_idx", """{"datetime":1794445205000000000,"close":1}""").IsFailure, "a code is still required");
+    }
+
+    [TestMethod]
     public void BookArrays_MustBeExactlyFiveNumbers()
     {
         const string head = """{"code":"2330","date":"2026-10-30","time":"09:00:00",""";
