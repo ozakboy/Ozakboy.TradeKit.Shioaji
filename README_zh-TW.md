@@ -59,6 +59,20 @@ dotnet add package Ozakboy.TradeKit.Shioaji
 ## 快速開始
 
 ```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Ozakboy.Core.Abstractions;
+using Ozakboy.TradeKit.Shioaji;
+using Ozakboy.TradeKit.Shioaji.Auth;
+using Ozakboy.TradeKit.Shioaji.Contracts;
+using Ozakboy.TradeKit.Shioaji.History;
+using Ozakboy.TradeKit.Shioaji.MarketData;
+using Ozakboy.TradeKit.Shioaji.Orders;
+using Ozakboy.TradeKit.Shioaji.Portfolio;
+using Ozakboy.TradeKit.Shioaji.Server;
+using Ozakboy.TradeKit.Shioaji.Streaming;
+
+var cancellationToken = CancellationToken.None; // 實務上換成應用程式的關閉 token。
+
 var services = new ServiceCollection();
 services.AddLogging();
 
@@ -413,7 +427,7 @@ Console.WriteLine($"available {limits.GetValueOrThrow().TradingAvailable}");
 | --- | --- |
 | `tick_stk` / `bidask_stk` / `quote_stk` | `ShioajiTickStk` / `ShioajiBidAskStk` / `ShioajiQuoteStk` |
 | `tick_fop` / `bidask_fop` / `quote_fop` | `ShioajiTickFop` / `ShioajiBidAskFop` / `ShioajiQuoteFop` |
-| `quote_idx` | `ShioajiQuoteIdx`(時間讀不懂時用接收時刻並標 `TimeIsReceivedAt`;0.3.3 起) |
+| `quote_idx` | `ShioajiQuoteIdx`(欄位名大寫開頭,0.3.4 實測;時間讀不懂時用接收時刻並標 `TimeIsReceivedAt`) |
 | `order_event` | `ShioajiOrderEvent`(帶 `EventId` 供去重、`RawJson`) |
 | `heartbeat` / `ping` / 事件名空白 / 事件名不認得且 `data` 不是 JSON 物件 | `ShioajiHeartbeat`(保留原文) |
 | 事件名不認得但 `data` 是 JSON 物件(例如 `kbar`) | `ShioajiUnknownEvent`(原樣送出,不丟棄) |
@@ -508,13 +522,14 @@ Console.WriteLine($"available {limits.GetValueOrThrow().TradingAvailable}");
   不能因為回應長得不一樣,就把一筆已經生效的撤單報成失敗。
 - **`subscribe_trade` 的回應。**文件沒寫,2xx 即成功,不讀本文。
 - **`/api/v1/stream/status` 的 `timestamp` 格式。**假設是 Unix 秒或日期時間字串,讀不懂時為 `null`。
-- **欄位名。**`tick_stk` 的 `closing_oddlot_*` / `fixed_trade_*`、`quote_stk` 的 `avail_borrowing`、各種 `*_fop` 的細節欄位、
-  `quote_idx` 的欄位,文件只寫了萬用字元或根本沒寫;名稱取自 Python SDK,**未在 HTTP 上驗證**。對不上時那個欄位是 `null`,
+- **欄位名。**`tick_stk` 的 `closing_oddlot_*` / `fixed_trade_*`、`quote_stk` 的 `avail_borrowing`、各種 `*_fop` 的細節欄位,
+  文件只寫了萬用字元或根本沒寫;名稱取自 Python SDK。`tick_stk`、`bidask_stk`、`tick_fop`、`bidask_fop` 已在 2026-11-12 與真 server
+  錄到的原文對過(0.3.4);`quote_stk`、`quote_fop` 仍**未在 HTTP 上驗證**。對不上時那個欄位是 `null`,
   不會讓事件失敗(只有代碼、時間、價格與五檔是必要的)。
-- **`quote_idx` 的事件原文(0.3.3)。**真 server 的指數報價(1.7.10,模擬環境,2026-11-12)帶的時間欄位,無法用股票與期貨事件那一套讀,
-  而它的原文**還沒錄到**。在錄到之前,時間讀不懂時 `Time` 用接收時刻(`TimeIsReceivedAt == true`),欄位名依 Python SDK 的
-  `QuoteIdxV1`(`reference`、`amount_sum`、`vol_sum`),`PriceChg` / `PctChg` 除非 server 真的送了,否則維持 `null`。
-  日誌的 2008 / 2009 兩行帶有原文,用來確認。
+- **`quote_idx` 已實測(0.3.4)。**真 server 的指數報價(1.7.10,模擬環境,2026-11-12)欄位名是大寫開頭(`Date`、`Time`、`Reference`、
+  `Open`、`High`、`Low`、`Close`、`AmountSum`、`Amount`、`Volume`、`VolSum` …),和股票、期貨事件的小寫加底線不同;`Time` 是台北時間、
+  只到秒;沒有漲跌欄位,所以 `PriceChg` / `PctChg` 是 `null`(請用 `Close` 與 `Reference` 算)。之後 server 若又改時間格式,
+  `Time` 會改用接收時刻(`TimeIsReceivedAt == true`),不會把事件丟掉。
 - **全市場日 OHLCV 的路徑與回應形狀(0.2.0)。**文件只提到命令列的 `shioaji data daily-quotes --date YYYY-MM-DD --exclude-warrant`,
   沒有寫 HTTP 路徑。`GetDailyQuotesAsync` 對 `ShioajiOptions.DailyQuotesPath`(預設 **`/api/v1/data/daily_quotes`,未驗證,尚未對真 server 的 OpenAPI 確認**)
   送 `POST`,body 是 `{date, exclude_warrant}`,並假設回應是物件陣列、每筆至少有 `code`、`open`、`high`、`low`、`close`、`volume`;

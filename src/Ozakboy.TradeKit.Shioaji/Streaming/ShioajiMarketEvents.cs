@@ -839,26 +839,29 @@ public sealed record ShioajiQuoteFop : ShioajiMarketEvent
 /// </summary>
 /// <remarks>
 /// <para>
-/// 欄位名取自 Python SDK 的 <c>QuoteIdxV1</c>(<c>reference</c>、<c>amount_sum</c>、<c>vol_sum</c> …),
-/// <b>事件原文尚未在 HTTP 上錄到</b>;只有 <see cref="ShioajiMarketEvent.Code"/> 與 <see cref="Close"/> 是必要的,
-/// 其餘對不上時為 <see langword="null"/>。SDK 的模型沒有漲跌與漲跌幅,<see cref="PriceChg"/>、<see cref="PctChg"/>
-/// 只有 server 真的送了才有值;要算漲跌請用 <see cref="Reference"/>。
-/// The field names come from the Python SDK's <c>QuoteIdxV1</c> (<c>reference</c>, <c>amount_sum</c>,
-/// <c>vol_sum</c> …) and <b>the raw event has not been recorded over HTTP yet</b>; only
-/// <see cref="ShioajiMarketEvent.Code"/> and <see cref="Close"/> are required, and any other field that does not
-/// match reads as <see langword="null"/>. The SDK's model carries no change fields, so <see cref="PriceChg"/> and
-/// <see cref="PctChg"/> have a value only when the server really sends them; use <see cref="Reference"/> to work
-/// out the change.
+/// <b>欄位名是實測的</b>(shioaji server 1.7.10,模擬環境,2026-11-12):<c>quote_idx</c> 的欄位是大寫開頭
+/// (<c>Date</c>、<c>Time</c>、<c>Reference</c>、<c>Open</c>、<c>High</c>、<c>Low</c>、<c>Close</c>、<c>AmountSum</c>、
+/// <c>Amount</c>、<c>Volume</c>、<c>VolSum</c> …),和股票、期貨事件的小寫加底線不同;<c>Time</c> 是台北時間、只到秒。
+/// 只有 <see cref="ShioajiMarketEvent.Code"/> 與 <see cref="Close"/> 是必要的,其餘對不上時為 <see langword="null"/>。
+/// 事件沒有漲跌與漲跌幅,<see cref="PriceChg"/>、<see cref="PctChg"/> 只有 server 真的送了才有值;要算漲跌請用
+/// <see cref="Reference"/>。事件還帶漲跌家數、各類成交統計等欄位,這個型別沒有收。
+/// <b>The field names are measured</b> (shioaji server 1.7.10, simulation, 2026-11-12): <c>quote_idx</c> names its
+/// fields in PascalCase (<c>Date</c>, <c>Time</c>, <c>Reference</c>, <c>Open</c>, <c>High</c>, <c>Low</c>,
+/// <c>Close</c>, <c>AmountSum</c>, <c>Amount</c>, <c>Volume</c>, <c>VolSum</c> …), unlike the snake_case of the stock
+/// and futures events; <c>Time</c> is Taipei time to the second. Only <see cref="ShioajiMarketEvent.Code"/> and
+/// <see cref="Close"/> are required, and any other field that does not match reads as <see langword="null"/>. The
+/// event carries no change fields, so <see cref="PriceChg"/> and <see cref="PctChg"/> have a value only when the
+/// server really sends them; use <see cref="Reference"/> to work out the change. The event also carries advance and
+/// decline counts and per-category turnover statistics, which this type does not model.
 /// </para>
 /// <para>
-/// <b>時間讀不懂時不丟事件。</b>真 server(1.7.10,2026-11-12 盤中)送來的時間欄位用股票與期貨那一套讀不懂,
-/// 0.3.2 以前整則事件因此被丟掉。指數約每 5 秒一筆、不能下單,所以這裡改成:時間讀不懂時
-/// <see cref="ShioajiMarketEvent.Time"/> 用接收時刻、<see cref="TimeIsReceivedAt"/> 為 <see langword="true"/>。
-/// <b>An unreadable time no longer drops the event.</b> The time fields a real server (1.7.10, during the session on
-/// 2026-11-12) sends cannot be read the way the stock and futures events are, and up to 0.3.2 the whole event was
-/// dropped for it. An index updates about every 5 seconds and cannot be traded, so when the time is unreadable
-/// <see cref="ShioajiMarketEvent.Time"/> is the arrival time and <see cref="TimeIsReceivedAt"/> is
-/// <see langword="true"/>.
+/// <b>時間讀不懂時不丟事件。</b>指數約每 5 秒一筆、不能下單,所以時間欄位缺漏或格式不認得時
+/// <see cref="ShioajiMarketEvent.Time"/> 用接收時刻、<see cref="TimeIsReceivedAt"/> 為 <see langword="true"/>
+/// (0.3.2 以前整則事件被丟掉)。實測的格式讀得懂,這條只是 server 改格式時的退路。
+/// <b>An unreadable time does not drop the event.</b> An index updates about every 5 seconds and cannot be traded,
+/// so when the time fields are absent or in an unrecognised format <see cref="ShioajiMarketEvent.Time"/> is the
+/// arrival time and <see cref="TimeIsReceivedAt"/> is <see langword="true"/> (up to 0.3.2 the whole event was
+/// dropped). The measured format is readable; this is only the fallback for a server that changes it.
 /// </para>
 /// </remarks>
 public sealed record ShioajiQuoteIdx : ShioajiMarketEvent
@@ -871,8 +874,8 @@ public sealed record ShioajiQuoteIdx : ShioajiMarketEvent
     public bool TimeIsReceivedAt { get; init; }
 
     /// <summary>
-    /// 參考價(昨收指數,<c>reference</c>);server 沒給時為 <see langword="null"/>。
-    /// The reference level (the previous close, <c>reference</c>); <see langword="null"/> when the server gave none.
+    /// 參考價(昨收指數,<c>Reference</c>);server 沒給時為 <see langword="null"/>。
+    /// The reference level (the previous close, <c>Reference</c>); <see langword="null"/> when the server gave none.
     /// </summary>
     public decimal? Reference { get; init; }
 
@@ -907,8 +910,8 @@ public sealed record ShioajiQuoteIdx : ShioajiMarketEvent
     public required decimal? Amount { get; init; }
 
     /// <summary>
-    /// 累計成交金額(<c>total_amount</c>,沒有時讀 <c>amount_sum</c>)。
-    /// The cumulative turnover (<c>total_amount</c>, or <c>amount_sum</c> when that is absent).
+    /// 累計成交金額(<c>AmountSum</c>)。
+    /// The cumulative turnover (<c>AmountSum</c>).
     /// </summary>
     public required decimal? TotalAmount { get; init; }
 
@@ -919,8 +922,8 @@ public sealed record ShioajiQuoteIdx : ShioajiMarketEvent
     public required decimal? Volume { get; init; }
 
     /// <summary>
-    /// 累計成交量(<c>total_volume</c>,沒有時讀 <c>vol_sum</c>)。
-    /// The cumulative volume (<c>total_volume</c>, or <c>vol_sum</c> when that is absent).
+    /// 累計成交量(<c>VolSum</c>)。
+    /// The cumulative volume (<c>VolSum</c>).
     /// </summary>
     public required decimal? TotalVolume { get; init; }
 

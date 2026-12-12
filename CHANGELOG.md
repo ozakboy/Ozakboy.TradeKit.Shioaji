@@ -8,6 +8,48 @@ All notable changes to this package are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the versioning follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.4] - 2026-11-12
+
+**指數報價(`quote_idx`)照實測的格式讀:欄位名是大寫開頭。**
+**Index quotes (`quote_idx`) are read in their measured format: the field names are PascalCase.**
+
+### 問題修正 / Fixed
+
+- **`quote_idx` 讀得懂了。**0.3.3 留在日誌的原文(真 `shioaji server` 1.7.10,模擬環境,2026-11-12 12:17 台北)顯示:指數報價的欄位名是
+  大寫開頭——`Date`、`Time`、`Reference`、`Open`、`High`、`Low`、`Close`、`AmountSum`、`Amount`、`Volume`、`VolSum` …,只有 `exchange`
+  與 `code` 是小寫;`Time` 是台北時間、只到秒(`"12:17:20"`);價格與金額是字串型數字;沒有漲跌欄位。股票與期貨事件則全是小寫加底線,
+  所以 0.3.2 以前每一則都以「缺 `datetime`」失敗,0.3.3 放寬時間之後又以「缺 `close`」失敗,呼叫端始終收不到指數報價。
+  現在先讀大寫開頭的名字,小寫的(0.1.0 的推定、Python SDK `QuoteIdxV1` 的名字)留在後面當備援。
+  **`quote_idx` now reads.** The raw text 0.3.3 left in the log (a real `shioaji server` 1.7.10, simulation, 12:17 Taipei on
+  2026-11-12) shows that an index quote names its fields in PascalCase — `Date`, `Time`, `Reference`, `Open`, `High`, `Low`, `Close`,
+  `AmountSum`, `Amount`, `Volume`, `VolSum` … — with only `exchange` and `code` in lower case; `Time` is Taipei time to the second
+  (`"12:17:20"`); prices and amounts are string-typed numbers; there are no change fields. Stock and futures events are all
+  snake_case, so up to 0.3.2 every index quote failed on a missing `datetime`, and once 0.3.3 relaxed the time it failed on a missing
+  `close`; callers never received one. The PascalCase names are now read first, and the lower-case ones (the 0.1.0 guess and the
+  Python SDK's `QuoteIdxV1`) remain as a fallback.
+- **README 快速開始範例補上 `using` 與 `cancellationToken` 宣告,照抄即可編譯。**
+  **The README quick start now includes the `using` directives and the `cancellationToken` declaration. You can copy it and compile it as is.**
+
+### 技術改進 / Changed
+
+- **測試樣本換成實測。**`Fixtures\quote_idx.json` 換成錄到的原文(一字未改);另外加入同一時刻錄到的 `tick_stk`、`bidask_stk`、`tick_fop`、
+  `bidask_fop` 四份(`*_measured.json`),確認這四種事件的欄位名與現有讀法一致(四種都沒有 `exchange` 欄位;`closing_oddlot_close`
+  這類欄位會是 JSON `null`)。來源見 `Fixtures\PROVENANCE.md`。
+  **Test samples are now measured.** `Fixtures\quote_idx.json` is replaced with the recorded raw text, unedited, and four more recorded
+  at the same moment are added (`*_measured.json` for `tick_stk`, `bidask_stk`, `tick_fop` and `bidask_fop`), confirming that those
+  events match the existing reading (none of them carries an `exchange` field, and fields such as `closing_oddlot_close` can be JSON
+  `null`). See `Fixtures\PROVENANCE.md`.
+
+### 已知事項 / Notes
+
+- `TimeIsReceivedAt` 的退路保留:實測的時間格式讀得懂,只有 server 之後又改格式時才會用到接收時刻。
+  The `TimeIsReceivedAt` fallback stays: the measured time format is readable, and the arrival time is used only if a later server
+  changes the format again.
+- 指數事件還帶漲跌家數(`Raise`、`Fall`、`RaiseStop` …)與各類成交統計(`FundAmount`、`StockVolume` …),`ShioajiQuoteIdx` 沒有收;
+  需要時從 `ShioajiStreamReader` 的原文日誌或自行解析取得。
+  The index event also carries advance and decline counts (`Raise`, `Fall`, `RaiseStop` …) and per-category turnover statistics
+  (`FundAmount`, `StockVolume` …), which `ShioajiQuoteIdx` does not model.
+
 ## [0.3.3] - 2026-11-12
 
 **指數報價(`quote_idx`)不再整則被丟掉,並把行情事件的原文留一份在日誌。**

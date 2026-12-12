@@ -106,8 +106,53 @@ public sealed class ShioajiStreamEventParserTests
 
         var index = (ShioajiQuoteIdx)TestEvents.Parse("quote_idx", "quote_idx.json");
         Assert.AreEqual("IX0001", index.Code);
-        Assert.AreEqual(22995.67m, index.Close);
-        Assert.AreEqual(0.07m, index.PctChg);
+        Assert.AreEqual(43879m, index.Close);
+        Assert.IsNull(index.PctChg, "a real quote_idx carries no change fields");
+    }
+
+    [TestMethod]
+    public void MeasuredStockAndFuturesSamples_Map()
+    {
+        // 2026-11-12 12:17(台北)對真 server(1.7.10,模擬環境)錄到的原文,見 Fixtures\PROVENANCE.md。
+        // 這四種事件都沒有 exchange 欄位;價格與金額是字串型數字,量是數字。
+        // Raw text recorded from a real server (1.7.10, simulation) at 12:17 Taipei on 2026-11-12; see
+        // Fixtures\PROVENANCE.md. None of the four carries an exchange field; prices and amounts are string-typed
+        // numbers and volumes are numbers.
+        var tick = (ShioajiTickStk)TestEvents.Parse("tick_stk", "tick_stk_measured.json");
+        Assert.AreEqual("1301", tick.Code);
+        Assert.IsNull(tick.Exchange);
+        Assert.AreEqual(new DateTimeOffset(2026, 11, 12, 4, 17, 17, TimeSpan.Zero).AddTicks(601_780), tick.Time);
+        Assert.AreEqual(69.7m, tick.Close);
+        Assert.AreEqual(1_590_833_300m, tick.TotalAmount);
+        Assert.AreEqual(22328m, tick.TotalVolume);
+        Assert.AreEqual(ShioajiTickType.Inside, tick.TickType);
+        Assert.AreEqual(ShioajiChangeType.Down, tick.ChgType);
+        Assert.AreEqual(-0.5m, tick.PriceChg);
+        Assert.AreEqual(2511L, tick.AskSideTotalCnt);
+        Assert.IsNull(tick.ClosingOddlotClose, "a JSON null reads as no value, not as zero");
+        Assert.AreEqual(0m, tick.FixedTradeAmount);
+
+        var book = (ShioajiBidAskStk)TestEvents.Parse("bidask_stk", "bidask_stk_measured.json");
+        Assert.AreEqual("2454", book.Code);
+        Assert.AreEqual(3975m, book.BidPrice[0]);
+        Assert.AreEqual(156m, book.AskVolume[4]);
+        Assert.AreEqual(2m, book.DiffAskVol![4]);
+
+        var futuresTick = (ShioajiTickFop)TestEvents.Parse("tick_fop", "tick_fop_measured.json");
+        Assert.AreEqual("TMFK6", futuresTick.Code);
+        Assert.AreEqual(new DateTimeOffset(2026, 11, 12, 4, 17, 16, 961, TimeSpan.Zero), futuresTick.Time);
+        Assert.AreEqual(44007m, futuresTick.Close);
+        Assert.AreEqual(43920.04m, futuresTick.UnderlyingPrice);
+        Assert.AreEqual(213917m, futuresTick.TotalVolume);
+        Assert.AreEqual(-129m, futuresTick.PriceChg);
+        Assert.AreEqual(-0.292278m, futuresTick.PctChg);
+
+        var futuresBook = (ShioajiBidAskFop)TestEvents.Parse("bidask_fop", "bidask_fop_measured.json");
+        Assert.AreEqual(17m, futuresBook.BidTotalVol);
+        Assert.AreEqual(44011m, futuresBook.AskPrice[0]);
+        Assert.AreEqual(-2m, futuresBook.DiffBidVol![0]);
+        Assert.AreEqual(0m, futuresBook.FirstDerivedBidPrice);
+        Assert.AreEqual(43920.04m, futuresBook.UnderlyingPrice);
     }
 
     [TestMethod]
@@ -321,22 +366,23 @@ public sealed class ShioajiStreamEventParserTests
     [TestMethod]
     public void QuoteIdx_WithAnUnreadableTime_IsStillDelivered_UsingTheArrivalTime()
     {
-        // 真 server(1.7.10,2026-11-12 盤中)的 quote_idx 時間讀不懂;這裡用三種「讀不懂」代表。
-        // 欄位名依 Python SDK 的 QuoteIdxV1(reference / amount_sum / vol_sum)。
-        // The time of a real server's quote_idx (1.7.10, during the session on 2026-11-12) cannot be read; three kinds
-        // of "unreadable" stand in for that here. Field names follow the Python SDK's QuoteIdxV1.
+        // 實測的格式(Date + Time)讀得懂;這條退路是給「server 又改了時間格式」用的,這裡用三種「讀不懂」代表。
+        // 其餘欄位照實測的大寫開頭名字。
+        // The measured format (Date + Time) is readable; this fallback is for a server that changes the time format
+        // again, and three kinds of "unreadable" stand in for that here. The other fields use the measured
+        // PascalCase names.
         string[] times =
         [
             "",
             "\"datetime\":1794445205000000000,",
-            "\"date\":\"12/11/2026\",\"time\":\"9h00\",\"datetime\":\"not a time\",",
+            "\"Date\":\"12/11/2026\",\"Time\":\"9h00\",\"datetime\":\"not a time\",",
         ];
 
         foreach (var time in times)
         {
             var data = "{\"exchange\":\"TSE\",\"code\":\"IX0001\"," + time
-                + "\"reference\":\"42589.38\",\"open\":\"42700.1\",\"high\":\"44046.77\",\"low\":\"42700.05\",\"close\":\"44041.66\","
-                + "\"amount_sum\":\"604450000000\",\"amount\":\"1200000000\",\"volume\":3100,\"vol_sum\":9870000}";
+                + "\"Reference\":\"42589.38\",\"Open\":\"42700.1\",\"High\":\"44046.77\",\"Low\":\"42700.05\",\"Close\":\"44041.66\","
+                + "\"AmountSum\":\"604450000000\",\"Amount\":\"1200000000\",\"Volume\":3100,\"VolSum\":9870000}";
 
             var quote = (ShioajiQuoteIdx)Parse("quote_idx", data).GetValueOrThrow();
 
@@ -346,8 +392,8 @@ public sealed class ShioajiStreamEventParserTests
             Assert.AreEqual(44041.66m, quote.Close);
             Assert.AreEqual(42589.38m, quote.Reference);
             Assert.AreEqual(44046.77m, quote.High);
-            Assert.AreEqual(604_450_000_000m, quote.TotalAmount, "amount_sum is the cumulative turnover");
-            Assert.AreEqual(9_870_000m, quote.TotalVolume, "vol_sum is the cumulative volume");
+            Assert.AreEqual(604_450_000_000m, quote.TotalAmount, "AmountSum is the cumulative turnover");
+            Assert.AreEqual(9_870_000m, quote.TotalVolume, "VolSum is the cumulative volume");
             Assert.AreEqual(1_200_000_000m, quote.Amount);
             Assert.IsNull(quote.PriceChg, "a change the server did not send is never derived here");
             Assert.IsNull(quote.PctChg);
@@ -355,8 +401,38 @@ public sealed class ShioajiStreamEventParserTests
     }
 
     [TestMethod]
-    public void QuoteIdx_FollowsTheSdkFieldNames_AndReadsATimeWhenThereIsOne()
+    public void QuoteIdx_MeasuredSample_ReadsThePascalCaseFields_AndTheTaipeiTime()
     {
+        // Fixtures\quote_idx.json 是 2026-11-12 12:17:20(台北)對真 server(1.7.10,模擬環境)錄到的原文,一字未改。
+        // 0.3.2 以前這份讀不出時間(缺 datetime),0.3.3 讀不出 Close(缺 close),整則事件都被丟掉。
+        // Fixtures\quote_idx.json is the raw text recorded from a real server (1.7.10, simulation) at 12:17:20 Taipei
+        // on 2026-11-12, unedited. Up to 0.3.2 its time could not be read (no datetime) and in 0.3.3 its Close could
+        // not (no close); either way the whole event was dropped.
+        var quote = (ShioajiQuoteIdx)TestEvents.Parse("quote_idx", "quote_idx.json");
+
+        Assert.AreEqual("IX0001", quote.Code);
+        Assert.AreEqual("TSE", quote.Exchange);
+        Assert.IsFalse(quote.TimeIsReceivedAt);
+        Assert.AreEqual(new DateTimeOffset(2026, 11, 12, 4, 17, 20, TimeSpan.Zero), quote.Time, "12:17:20 Taipei");
+        Assert.AreEqual(44257.15m, quote.Reference);
+        Assert.AreEqual(44180.46m, quote.Open);
+        Assert.AreEqual(44525.24m, quote.High);
+        Assert.AreEqual(43703.62m, quote.Low);
+        Assert.AreEqual(43879m, quote.Close);
+        Assert.AreEqual(68_107_190m, quote.Amount);
+        Assert.AreEqual(760_210_696_450m, quote.TotalAmount);
+        Assert.AreEqual(937m, quote.Volume);
+        Assert.AreEqual(10_146_154m, quote.TotalVolume);
+        Assert.IsNull(quote.PriceChg, "the event carries no change fields");
+        Assert.IsNull(quote.PctChg);
+    }
+
+    [TestMethod]
+    public void QuoteIdx_LowerCaseNames_AreStillRead_AndTheMeasuredNamesWin()
+    {
+        // 小寫的名字(0.1.0 的推定、Python SDK 的 QuoteIdxV1)留著當備援;兩種都在時以實測的大寫開頭為準。
+        // The lower-case names (the 0.1.0 guess and the Python SDK's QuoteIdxV1) remain as a fallback; when both are
+        // present the measured PascalCase ones win.
         var lower = (ShioajiQuoteIdx)Parse(
             "quote_idx",
             """{"code":"IX0001","date":"2026-10-30","time":"09:00:05","reference":2,"close":1,"total_amount":7,"amount_sum":9,"total_volume":3,"vol_sum":4,"price_chg":-1,"pct_chg":-50}""").GetValueOrThrow();
@@ -369,6 +445,15 @@ public sealed class ShioajiStreamEventParserTests
         Assert.AreEqual(3m, lower.TotalVolume);
         Assert.AreEqual(-1m, lower.PriceChg);
         Assert.AreEqual(-50m, lower.PctChg);
+
+        var both = (ShioajiQuoteIdx)Parse(
+            "quote_idx",
+            """{"code":"IX0001","Date":"2026-11-12","Time":"12:17:20","date":"2026-10-30","time":"09:00:05","Close":"10","close":1,"AmountSum":"70","total_amount":7,"VolSum":30,"vol_sum":4}""").GetValueOrThrow();
+
+        Assert.AreEqual(new DateTimeOffset(2026, 11, 12, 4, 17, 20, TimeSpan.Zero), both.Time);
+        Assert.AreEqual(10m, both.Close);
+        Assert.AreEqual(70m, both.TotalAmount);
+        Assert.AreEqual(30m, both.TotalVolume);
     }
 
     [TestMethod]

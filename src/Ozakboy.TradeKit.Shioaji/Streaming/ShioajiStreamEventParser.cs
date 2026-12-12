@@ -376,11 +376,29 @@ internal static class ShioajiStreamEventParser
         var f = new ShioajiFieldReader(root, QuoteIdx);
         var code = f.RequiredString("code");
 
-        // 指數約每 5 秒一筆、不能下單:時間讀不懂時用接收時刻並標記,不把整則事件丟掉。股票與期貨事件不變。
+        // 實測(shioaji server 1.7.10,模擬環境,2026-11-12 12:17 台北,原文見 Fixtures\quote_idx.json):
+        // quote_idx 的欄位名是大寫開頭(Date / Time / Reference / Open / High / Low / Close / AmountSum / Amount /
+        // Volume / VolSum …),只有 exchange 與 code 是小寫;Time 是台北牆上時間、只到秒(「12:17:20」);沒有漲跌欄位。
+        // 股票與期貨事件全是小寫加底線,所以 0.3.2 以前用同一套名字讀,每一則都缺 datetime;0.3.3 放寬了時間,卻還缺 close。
+        // 小寫的名字(0.1.0 的推定,與 Python SDK QuoteIdxV1 的名字)留在後面當備援。
+        // Measured (shioaji server 1.7.10, simulation, 12:17 Taipei on 2026-11-12; raw text in Fixtures\quote_idx.json):
+        // quote_idx names its fields in PascalCase (Date, Time, Reference, Open, High, Low, Close, AmountSum, Amount,
+        // Volume, VolSum …) with only exchange and code in lower case; Time is Taipei wall-clock time to the second
+        // ("12:17:20"); there are no change fields. Stock and futures events are all snake_case, so up to 0.3.2 the
+        // same names were used here and every event lacked datetime; 0.3.3 relaxed the time and then lacked close.
+        // The lower-case names (the 0.1.0 guess and the Python SDK's QuoteIdxV1) stay as a fallback.
+        //
+        // 指數約每 5 秒一筆、不能下單:時間讀不懂時用接收時刻並標記,不把整則事件丟掉。
         // An index updates about every 5 seconds and cannot be traded, so an unreadable time becomes the arrival
-        // time, flagged, instead of dropping the whole event. Stock and futures events are unchanged.
-        var timeRead = TryReadTime(f, out var time);
-        var close = f.RequiredDecimal("close");
+        // time, flagged, instead of dropping the whole event.
+        var timeRead = ShioajiTimestamps.TryFromDateAndTime(f.OptionalString("Date"), f.OptionalString("Time"), out var time)
+            || TryReadTime(f, out time);
+        var close = f.OptionalDecimal("Close") ?? f.OptionalDecimal("close");
+
+        if (close is null)
+        {
+            f.Fail("Close");
+        }
 
         var quote = new ShioajiQuoteIdx
         {
@@ -389,15 +407,15 @@ internal static class ShioajiStreamEventParser
             Exchange = f.OptionalString("exchange"),
             Time = timeRead ? time : receivedAt,
             TimeIsReceivedAt = !timeRead,
-            Reference = f.OptionalDecimal("reference"),
-            Open = f.OptionalDecimal("open"),
-            High = f.OptionalDecimal("high"),
-            Low = f.OptionalDecimal("low"),
-            Close = close,
-            Amount = f.OptionalDecimal("amount"),
-            TotalAmount = f.OptionalDecimal("total_amount") ?? f.OptionalDecimal("amount_sum"),
-            Volume = f.OptionalDecimal("volume"),
-            TotalVolume = f.OptionalDecimal("total_volume") ?? f.OptionalDecimal("vol_sum"),
+            Reference = f.OptionalDecimal("Reference") ?? f.OptionalDecimal("reference"),
+            Open = f.OptionalDecimal("Open") ?? f.OptionalDecimal("open"),
+            High = f.OptionalDecimal("High") ?? f.OptionalDecimal("high"),
+            Low = f.OptionalDecimal("Low") ?? f.OptionalDecimal("low"),
+            Close = close ?? 0m,
+            Amount = f.OptionalDecimal("Amount") ?? f.OptionalDecimal("amount"),
+            TotalAmount = f.OptionalDecimal("AmountSum") ?? f.OptionalDecimal("total_amount") ?? f.OptionalDecimal("amount_sum"),
+            Volume = f.OptionalDecimal("Volume") ?? f.OptionalDecimal("volume"),
+            TotalVolume = f.OptionalDecimal("VolSum") ?? f.OptionalDecimal("total_volume") ?? f.OptionalDecimal("vol_sum"),
             PriceChg = f.OptionalDecimal("price_chg"),
             PctChg = f.OptionalDecimal("pct_chg"),
         };

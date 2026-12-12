@@ -64,6 +64,20 @@ Windows there is an official `install.ps1`). This package does not install it fo
 ## Quick start
 
 ```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Ozakboy.Core.Abstractions;
+using Ozakboy.TradeKit.Shioaji;
+using Ozakboy.TradeKit.Shioaji.Auth;
+using Ozakboy.TradeKit.Shioaji.Contracts;
+using Ozakboy.TradeKit.Shioaji.History;
+using Ozakboy.TradeKit.Shioaji.MarketData;
+using Ozakboy.TradeKit.Shioaji.Orders;
+using Ozakboy.TradeKit.Shioaji.Portfolio;
+using Ozakboy.TradeKit.Shioaji.Server;
+using Ozakboy.TradeKit.Shioaji.Streaming;
+
+var cancellationToken = CancellationToken.None; // Replace with your app's shutdown token.
+
 var services = new ServiceCollection();
 services.AddLogging();
 
@@ -459,7 +473,7 @@ All three are refused before the request leaves and consume no budget.
 | --- | --- |
 | `tick_stk` / `bidask_stk` / `quote_stk` | `ShioajiTickStk` / `ShioajiBidAskStk` / `ShioajiQuoteStk` |
 | `tick_fop` / `bidask_fop` / `quote_fop` | `ShioajiTickFop` / `ShioajiBidAskFop` / `ShioajiQuoteFop` |
-| `quote_idx` | `ShioajiQuoteIdx` (an unreadable time becomes the arrival time, with `TimeIsReceivedAt` set; since 0.3.3) |
+| `quote_idx` | `ShioajiQuoteIdx` (PascalCase fields, measured in 0.3.4; an unreadable time becomes the arrival time, with `TimeIsReceivedAt` set) |
 | `order_event` | `ShioajiOrderEvent` (with `EventId` for de-duplication, and `RawJson`) |
 | `heartbeat` / `ping` / a blank event name / an unrecognised name whose `data` is not a JSON object | `ShioajiHeartbeat` (original text kept) |
 | An unrecognised name whose `data` is a JSON object (such as `kbar`) | `ShioajiUnknownEvent` (passed through, not dropped) |
@@ -582,14 +596,15 @@ item against the log:
 - **The `timestamp` format of `/api/v1/stream/status`.** Assumed to be Unix seconds or a date-time string; `null`
   when unreadable.
 - **Field names.** `closing_oddlot_*` and `fixed_trade_*` on `tick_stk`, `avail_borrowing` on `quote_stk`, the finer
-  fields of the `*_fop` events and the fields of `quote_idx` are written in the documentation as wildcards or not at
-  all; the names come from the Python SDK and are **unverified over HTTP**. A mismatch leaves that field `null` and
-  does not fail the event (only code, time, price and the books are required).
-- **The raw `quote_idx` event (0.3.3).** A real server's index quote (1.7.10, simulation, 2026-11-12) carries time
-  fields that cannot be read the way the stock and futures events are, and its raw text has **not been recorded yet**.
-  Until it is, an unreadable time makes `Time` the arrival time (`TimeIsReceivedAt == true`), the fields follow the
-  Python SDK's `QuoteIdxV1` (`reference`, `amount_sum`, `vol_sum`), and `PriceChg` / `PctChg` stay `null` unless the
-  server sends them. The log lines 2008 / 2009 carry the raw text to settle this.
+  fields of the `*_fop` events are written in the documentation as wildcards or not at all; the names come from the
+  Python SDK. `tick_stk`, `bidask_stk`, `tick_fop` and `bidask_fop` were matched against recordings from a real
+  server on 2026-11-12 (0.3.4); `quote_stk` and `quote_fop` are still **unverified over HTTP**. A mismatch leaves
+  that field `null` and does not fail the event (only code, time, price and the books are required).
+- **`quote_idx` is measured (0.3.4).** A real server's index quote (1.7.10, simulation, 2026-11-12) names its fields
+  in PascalCase (`Date`, `Time`, `Reference`, `Open`, `High`, `Low`, `Close`, `AmountSum`, `Amount`, `Volume`,
+  `VolSum` …), unlike the snake_case stock and futures events; `Time` is Taipei time to the second and there are no
+  change fields, so `PriceChg` / `PctChg` stay `null` (use `Close` and `Reference`). Should a later server change the
+  time format, `Time` becomes the arrival time (`TimeIsReceivedAt == true`) instead of the event being dropped.
 - **The all-market daily OHLCV: its path and its response shape (0.2.0).** The documentation mentions only the command
   line's `shioaji data daily-quotes --date YYYY-MM-DD --exclude-warrant` and no HTTP path. `GetDailyQuotesAsync` sends
   `POST` `ShioajiOptions.DailyQuotesPath` (default **`/api/v1/data/daily_quotes`, unverified, not yet checked against a
